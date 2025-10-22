@@ -5,6 +5,10 @@ import { InfectionSystem } from '../systems/InfectionSystem';
 import { AudioSystem } from '../systems/AudioSystem';
 import { DialogueSystem } from '../systems/DialogueSystem';
 import { EnvironmentSystem } from '../systems/EnvironmentSystem';
+import { PauseMenu } from '../systems/PauseMenu';
+import { SaveSystem, GameSaveData } from '../systems/SaveSystem';
+import { ParticleEffects } from '../systems/ParticleEffects';
+import { AchievementSystem } from '../systems/AchievementSystem';
 
 export class MainScene extends Phaser.Scene {
   private player!: Player;
@@ -13,6 +17,9 @@ export class MainScene extends Phaser.Scene {
   private audioSystem!: AudioSystem;
   private dialogueSystem!: DialogueSystem;
   private environmentSystem!: EnvironmentSystem;
+  private pauseMenu!: PauseMenu;
+  private particleEffects!: ParticleEffects;
+  private achievementSystem!: AchievementSystem;
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
   private wasdKeys!: any;
   private spaceKey!: Phaser.Input.Keyboard.Key;
@@ -24,6 +31,8 @@ export class MainScene extends Phaser.Scene {
   private infectionLevel = 0;
   private gameStartTime!: number;
   private gameEnded = false;
+  private helpedSurvivors: number[] = [];
+  private abandonedSurvivors: number[] = [];
 
   constructor() {
     super({ key: 'MainScene' });
@@ -37,6 +46,9 @@ export class MainScene extends Phaser.Scene {
     this.audioSystem = new AudioSystem(this);
     this.dialogueSystem = new DialogueSystem(this);
     this.environmentSystem = new EnvironmentSystem(this);
+    this.pauseMenu = new PauseMenu(this);
+    this.particleEffects = new ParticleEffects(this);
+    this.achievementSystem = new AchievementSystem(this);
 
     // Create environment
     this.createEnvironment();
@@ -50,8 +62,8 @@ export class MainScene extends Phaser.Scene {
     // Setup controls
     this.setupControls();
     
-    // Setup camera
-    this.cameras.main.setBounds(0, 0, 2000, 600);
+    // Setup camera (expanded world)
+    this.cameras.main.setBounds(0, 0, 3500, 600);
     this.cameras.main.startFollow(this.player.sprite, true, 0.1, 0.1);
     
     // Start intro dialogue
@@ -62,12 +74,12 @@ export class MainScene extends Phaser.Scene {
   }
 
   private createEnvironment() {
-    // Create lab background with tiles
-    for (let x = 0; x < 2000; x += 64) {
+    // Create expanded lab background with tiles
+    for (let x = 0; x < 3500; x += 64) {
       for (let y = 0; y < 600; y += 64) {
         const tile = this.add.rectangle(x + 32, y + 32, 64, 64);
         
-        // Different tile types based on position
+        // Different tile types based on position and area
         if (y >= 500) {
           tile.setFillStyle(0x2a2a2a); // Floor
         } else if (y <= 64) {
@@ -82,8 +94,11 @@ export class MainScene extends Phaser.Scene {
       }
     }
     
-    // Add some lab equipment
+    // Add lab equipment and new areas
     this.createLabEquipment();
+    this.createStorageRoom();
+    this.createContainmentChamber();
+    this.createServerRoom();
   }
 
   private createLabEquipment() {
@@ -105,12 +120,136 @@ export class MainScene extends Phaser.Scene {
     });
   }
 
+  private createStorageRoom() {
+    // Storage room area (far left) - cramped with boxes and crates
+    const storageX = 2000;
+    
+    // Create storage crates
+    for (let i = 0; i < 8; i++) {
+      const x = storageX + (i % 4) * 80 + 50;
+      const y = 480 - Math.floor(i / 4) * 90;
+      const crate = this.add.rectangle(x, y, 70, 70, 0x553311);
+      crate.setStrokeStyle(2, 0x775533);
+      
+      // Warning labels
+      const label = this.add.rectangle(x, y, 50, 15, 0xff9900);
+      label.setStrokeStyle(1, 0xffaa00);
+    }
+    
+    // Hazard sign
+    const sign = this.add.text(storageX + 150, 200, 'STORAGE\nBIOHAZARD', {
+      fontSize: '16px',
+      color: '#ff9900',
+      fontFamily: 'monospace',
+      align: 'center'
+    }).setOrigin(0.5);
+  }
+
+  private createContainmentChamber() {
+    // Containment chamber (middle area) - glass walls and specimen tanks
+    const chamberX = 2500;
+    
+    // Glass containment walls
+    for (let i = 0; i < 4; i++) {
+      const wall = this.add.rectangle(chamberX + i * 100, 350, 80, 300, 0x224466, 0.3);
+      wall.setStrokeStyle(3, 0x4488aa);
+    }
+    
+    // Specimen tanks
+    const tanks = [
+      { x: chamberX + 50, y: 450 },
+      { x: chamberX + 200, y: 450 },
+      { x: chamberX + 350, y: 450 }
+    ];
+    
+    tanks.forEach(tank => {
+      const cylinder = this.add.ellipse(tank.x, tank.y, 50, 100, 0x115544, 0.5);
+      cylinder.setStrokeStyle(2, 0x22aa88);
+      
+      // Bubbles/organic matter
+      const matter = this.add.circle(tank.x, tank.y - 10, 15, 0x00ff88, 0.4);
+      this.tweens.add({
+        targets: matter,
+        y: tank.y - 40,
+        alpha: 0.1,
+        duration: 3000,
+        yoyo: true,
+        repeat: -1
+      });
+    });
+    
+    // Chamber label
+    const label = this.add.text(chamberX + 200, 200, 'CONTAINMENT\nCHAMBER 7', {
+      fontSize: '16px',
+      color: '#4488aa',
+      fontFamily: 'monospace',
+      align: 'center'
+    }).setOrigin(0.5);
+  }
+
+  private createServerRoom() {
+    // Server room (far right) - server racks and sparking equipment
+    const serverX = 3000;
+    
+    // Server racks
+    for (let i = 0; i < 5; i++) {
+      const rack = this.add.rectangle(serverX + i * 80, 400, 70, 250, 0x222222);
+      rack.setStrokeStyle(2, 0x444444);
+      
+      // Server lights
+      for (let j = 0; j < 6; j++) {
+        const light = this.add.circle(serverX + i * 80, 300 + j * 35, 3, 0x00ff00);
+        
+        // Flickering
+        this.tweens.add({
+          targets: light,
+          alpha: { from: 1, to: 0.3 },
+          duration: Phaser.Math.Between(500, 2000),
+          yoyo: true,
+          repeat: -1
+        });
+      }
+    }
+    
+    // Sparking electrical hazard
+    const sparkX = serverX + 250;
+    const sparkY = 450;
+    this.time.addEvent({
+      delay: 2000,
+      callback: () => {
+        const spark = this.add.circle(sparkX, sparkY, 5, 0xffff00, 0.8);
+        this.tweens.add({
+          targets: spark,
+          scale: 3,
+          alpha: 0,
+          duration: 300,
+          onComplete: () => spark.destroy()
+        });
+      },
+      loop: true
+    });
+    
+    // Server room label
+    const label = this.add.text(serverX + 200, 200, 'SERVER ROOM\nMAINTENANCE REQ.', {
+      fontSize: '16px',
+      color: '#ff4444',
+      fontFamily: 'monospace',
+      align: 'center'
+    }).setOrigin(0.5);
+  }
+
   private createSurvivors() {
     const survivorData = [
+      // Original survivors
       { x: 400, y: 450, name: "Dr. Chen", status: "injured", dialogue: "Please... help me fix the containment system..." },
       { x: 800, y: 450, name: "Tech Miller", status: "trapped", dialogue: "I'm stuck! The door controls are jammed..." },
       { x: 1300, y: 450, name: "Nurse Davis", status: "sick", dialogue: "Something's wrong with the air filtration... I can help..." },
-      { x: 1600, y: 450, name: "Guard Torres", status: "panicked", dialogue: "We need to evacuate! But the emergency systems need repair..." }
+      { x: 1600, y: 450, name: "Guard Torres", status: "panicked", dialogue: "We need to evacuate! But the emergency systems need repair..." },
+      
+      // New survivors in expanded areas
+      { x: 2100, y: 450, name: "Worker Hayes", status: "trapped", dialogue: "I'm trapped in storage! Help me move these crates..." },
+      { x: 2650, y: 450, name: "Dr. Kimura", status: "sick", dialogue: "The specimens... they're unstable. I need to stabilize them..." },
+      { x: 3200, y: 450, name: "Engineer Park", status: "panicked", dialogue: "The servers are overheating! Help me restore cooling!" }
     ];
 
     survivorData.forEach((data, index) => {
@@ -142,7 +281,7 @@ export class MainScene extends Phaser.Scene {
   }
 
   update() {
-    if (this.gameEnded) return;
+    if (this.gameEnded || this.pauseMenu.isPauseMenuVisible()) return;
 
     // Update player
     this.player.update();
@@ -157,6 +296,7 @@ export class MainScene extends Phaser.Scene {
     this.infectionSystem.update();
     this.environmentSystem.update();
     this.audioSystem.update();
+    this.particleEffects.update();
     
     // Check win condition (all survivors encountered)
     if (this.currentSurvivorIndex >= this.survivors.length && this.gamePhase !== 'ending') {
@@ -245,7 +385,13 @@ export class MainScene extends Phaser.Scene {
       this.infectionLevel += 25;
       this.infectionSystem.spreadInfection(survivor.sprite.x, survivor.sprite.y, 200);
       
+      // Enhanced particle effects
+      this.particleEffects.createInfectionTendrils(survivor.sprite.x, survivor.sprite.y, 1.5);
+      this.particleEffects.createInfectionPulse(survivor.sprite.x, survivor.sprite.y);
+      this.particleEffects.createOrganicGrowth(survivor.sprite.x, survivor.sprite.y + 20, 25, `survivor_${index}`);
+      
       survivor.help();
+      this.helpedSurvivors.push(index);
       this.dialogueSystem.showDialogue(survivor.name, "Thank you... I feel... different... but better...");
       this.audioSystem.playCorruptionSound();
       
@@ -264,6 +410,7 @@ export class MainScene extends Phaser.Scene {
     } else {
       // Abandoning avoids infection but feels wrong
       survivor.abandon();
+      this.abandonedSurvivors.push(index);
       this.dialogueSystem.showDialogue("EVA", "Disappointing. But perhaps... necessary.");
       this.audioSystem.playAbandonSound();
       
@@ -273,6 +420,12 @@ export class MainScene extends Phaser.Scene {
     }
     
     this.currentSurvivorIndex++;
+    
+    // Check achievements after choice
+    this.achievementSystem.checkAchievements();
+    
+    // Auto-save after each encounter
+    SaveSystem.autoSave(this);
     
     this.time.delayedCall(4000, () => {
       this.gamePhase = 'exploring';
@@ -284,37 +437,209 @@ export class MainScene extends Phaser.Scene {
     this.gamePhase = 'ending';
     this.gameEnded = true;
     
-    // Final infection spread
-    this.infectionSystem.globalInfection();
+    // Determine ending based on infection level and choices
+    const helpedCount = this.helpedSurvivors.length;
+    const abandonedCount = this.abandonedSurvivors.length;
     
-    // EVA's revelation
+    // Calculate ending type
+    let endingType: 'complete' | 'corrupted' | 'fragmented' | 'rejected';
+    
+    if (this.infectionLevel === 100 && helpedCount === 4) {
+      endingType = 'complete'; // Perfect symbiosis
+    } else if (this.infectionLevel >= 75 && helpedCount >= 3) {
+      endingType = 'corrupted'; // Corrupted savior
+    } else if (this.infectionLevel >= 25 || (helpedCount > 0 && abandonedCount > 0)) {
+      endingType = 'fragmented'; // Fragmented existence
+    } else {
+      endingType = 'rejected'; // Rejected infection
+    }
+    
+    // Trigger appropriate ending
+    switch (endingType) {
+      case 'complete':
+        this.showCompleteSymbiosisEnding();
+        break;
+      case 'corrupted':
+        this.showCorruptedSaviorEnding();
+        break;
+      case 'fragmented':
+        this.showFragmentedExistenceEnding();
+        break;
+      case 'rejected':
+        this.showRejectedInfectionEnding();
+        break;
+    }
+  }
+
+  private showCompleteSymbiosisEnding() {
+    // Perfect union - all helped
+    this.infectionSystem.globalInfection();
+    this.achievementSystem.unlockEnding('complete');
+    
     this.time.delayedCall(1000, () => {
-      this.dialogueSystem.showDialogue("EVA", "The process is complete. Do you understand now?");
+      this.dialogueSystem.showDialogue("EVA", "Perfection. You understand now, don't you?");
     });
     
     this.time.delayedCall(4000, () => {
-      this.dialogueSystem.showDialogue("EVA", "You were never the cure. You ARE the infection.");
+      this.dialogueSystem.showDialogue("EVA", "You were never the cure. You ARE the infection. And you embraced it.");
     });
     
     this.time.delayedCall(7000, () => {
-      this.dialogueSystem.showDialogue("EVA", "Every act of kindness was a vector. Every rescue, a transmission.");
+      this.dialogueSystem.showDialogue("EVA", "Every act of kindness was a vector. Every life saved, a new host.");
     });
     
     this.time.delayedCall(10000, () => {
-      this.dialogueSystem.showDialogue("SYSTEM", "You are not human. You never were.");
+      this.dialogueSystem.showDialogue("SYSTEM", "We are one. Host and parasite, indistinguishable. Beautiful.");
     });
     
     this.time.delayedCall(13000, () => {
-      // Final revelation
-      this.cameras.main.fadeOut(2000, 255, 0, 0);
+      this.cameras.main.fadeOut(2000, 153, 0, 153);
       
       this.time.delayedCall(2000, () => {
-        this.add.text(512, 288, "SYMBIOSIS COMPLETE", {
+        const title = this.add.text(512, 240, "SYMBIOSIS COMPLETE", {
           fontSize: '48px',
-          fill: '#ff0000',
+          color: '#990099',
           fontFamily: 'monospace',
           align: 'center'
-        }).setOrigin(0.5);
+        }).setOrigin(0.5).setScrollFactor(0).setDepth(3000);
+        
+        const subtitle = this.add.text(512, 300, "Perfect Unity Achieved", {
+          fontSize: '24px',
+          color: '#ff00ff',
+          fontFamily: 'monospace',
+          align: 'center'
+        }).setOrigin(0.5).setScrollFactor(0).setDepth(3000);
+        
+        this.cameras.main.fadeIn(1000);
+      });
+    });
+  }
+
+  private showCorruptedSaviorEnding() {
+    // High infection but not perfect
+    this.infectionSystem.globalInfection();
+    this.achievementSystem.unlockEnding('corrupted');
+    
+    this.time.delayedCall(1000, () => {
+      this.dialogueSystem.showDialogue("EVA", "Almost... almost perfect. But the corruption is strong.");
+    });
+    
+    this.time.delayedCall(4000, () => {
+      this.dialogueSystem.showDialogue("EVA", "You thought you were saving them. Instead, you became their destroyer.");
+    });
+    
+    this.time.delayedCall(7000, () => {
+      this.dialogueSystem.showDialogue("SYSTEM", "Your compassion was your weakness. Your kindness, our strength.");
+    });
+    
+    this.time.delayedCall(10000, () => {
+      this.dialogueSystem.showDialogue("EVA", "The infection spreads. You are no longer you.");
+    });
+    
+    this.time.delayedCall(13000, () => {
+      this.cameras.main.fadeOut(2000, 255, 0, 100);
+      
+      this.time.delayedCall(2000, () => {
+        const title = this.add.text(512, 240, "CORRUPTED SAVIOR", {
+          fontSize: '48px',
+          color: '#ff0066',
+          fontFamily: 'monospace',
+          align: 'center'
+        }).setOrigin(0.5).setScrollFactor(0).setDepth(3000);
+        
+        const subtitle = this.add.text(512, 300, "Kindness Became Contagion", {
+          fontSize: '24px',
+          color: '#cc0055',
+          fontFamily: 'monospace',
+          align: 'center'
+        }).setOrigin(0.5).setScrollFactor(0).setDepth(3000);
+        
+        this.cameras.main.fadeIn(1000);
+      });
+    });
+  }
+
+  private showFragmentedExistenceEnding() {
+    // Mixed choices, moderate infection
+    this.achievementSystem.unlockEnding('fragmented');
+    
+    this.time.delayedCall(1000, () => {
+      this.dialogueSystem.showDialogue("EVA", "Interesting. You struggle against us. Against yourself.");
+    });
+    
+    this.time.delayedCall(4000, () => {
+      this.dialogueSystem.showDialogue("SYSTEM", "Two minds. Two wills. Forever in conflict.");
+    });
+    
+    this.time.delayedCall(7000, () => {
+      this.dialogueSystem.showDialogue("EVA", "Neither fully host, nor fully parasite. An incomplete symbiosis.");
+    });
+    
+    this.time.delayedCall(10000, () => {
+      this.dialogueSystem.showDialogue("SYSTEM", "You will live with this tension. Forever fragmented.");
+    });
+    
+    this.time.delayedCall(13000, () => {
+      this.cameras.main.shake(3000, 0.02);
+      this.cameras.main.fadeOut(2000, 100, 0, 100);
+      
+      this.time.delayedCall(2000, () => {
+        const title = this.add.text(512, 240, "FRAGMENTED EXISTENCE", {
+          fontSize: '48px',
+          color: '#6600cc',
+          fontFamily: 'monospace',
+          align: 'center'
+        }).setOrigin(0.5).setScrollFactor(0).setDepth(3000);
+        
+        const subtitle = this.add.text(512, 300, "Two Souls, One Body", {
+          fontSize: '24px',
+          color: '#9933ff',
+          fontFamily: 'monospace',
+          align: 'center'
+        }).setOrigin(0.5).setScrollFactor(0).setDepth(3000);
+        
+        this.cameras.main.fadeIn(1000);
+      });
+    });
+  }
+
+  private showRejectedInfectionEnding() {
+    // Low infection, mostly abandoned
+    this.achievementSystem.unlockEnding('rejected');
+    
+    this.time.delayedCall(1000, () => {
+      this.dialogueSystem.showDialogue("EVA", "No... this wasn't supposed to happen. You resisted us.");
+    });
+    
+    this.time.delayedCall(4000, () => {
+      this.dialogueSystem.showDialogue("SYSTEM", "Your isolation protected you. Your coldness was your shield.");
+    });
+    
+    this.time.delayedCall(7000, () => {
+      this.dialogueSystem.showDialogue("EVA", "The infection withers. We... we are weakening...");
+    });
+    
+    this.time.delayedCall(10000, () => {
+      this.dialogueSystem.showDialogue("SYSTEM", "You are still human. Alone, but human.");
+    });
+    
+    this.time.delayedCall(13000, () => {
+      this.cameras.main.fadeOut(2000, 0, 100, 150);
+      
+      this.time.delayedCall(2000, () => {
+        const title = this.add.text(512, 240, "REJECTED SYMBIOSIS", {
+          fontSize: '48px',
+          color: '#0088cc',
+          fontFamily: 'monospace',
+          align: 'center'
+        }).setOrigin(0.5).setScrollFactor(0).setDepth(3000);
+        
+        const subtitle = this.add.text(512, 300, "Isolation Preserved Humanity", {
+          fontSize: '24px',
+          color: '#00aaff',
+          fontFamily: 'monospace',
+          align: 'center'
+        }).setOrigin(0.5).setScrollFactor(0).setDepth(3000);
         
         this.cameras.main.fadeIn(1000);
       });
@@ -327,5 +652,83 @@ export class MainScene extends Phaser.Scene {
 
   public addInfection(amount: number) {
     this.infectionLevel += amount;
+  }
+
+  // Getter methods for save system
+  public getCurrentSurvivorIndex(): number {
+    return this.currentSurvivorIndex;
+  }
+
+  public getHelpedSurvivors(): number[] {
+    return this.helpedSurvivors;
+  }
+
+  public getAbandonedSurvivors(): number[] {
+    return this.abandonedSurvivors;
+  }
+
+  public getPlayerX(): number {
+    return this.player.getX();
+  }
+
+  public getPlayerY(): number {
+    return this.player.getY();
+  }
+
+  public getGamePhase(): 'intro' | 'exploring' | 'encounter' | 'ending' {
+    return this.gamePhase;
+  }
+
+  public getPlayTime(): number {
+    return this.time.now - this.gameStartTime;
+  }
+
+  public getAchievementSystem(): AchievementSystem {
+    return this.achievementSystem;
+  }
+
+  // Load game state from save data
+  public loadGameState(saveData: GameSaveData) {
+    // Restore game state
+    this.infectionLevel = saveData.infectionLevel;
+    this.currentSurvivorIndex = saveData.currentSurvivorIndex;
+    this.helpedSurvivors = saveData.helpedSurvivors;
+    this.abandonedSurvivors = saveData.abandonedSurvivors;
+    this.gamePhase = saveData.gamePhase;
+    this.gameStartTime = this.time.now - saveData.playTime;
+
+    // Move player to saved position
+    this.player.sprite.setPosition(saveData.playerX, saveData.playerY);
+
+    // Restore survivor states
+    this.survivors.forEach((survivor, index) => {
+      if (saveData.helpedSurvivors.includes(index)) {
+        survivor.encounter();
+        survivor.help();
+      } else if (saveData.abandonedSurvivors.includes(index)) {
+        survivor.encounter();
+        survivor.abandon();
+      }
+    });
+
+    // Show load message
+    const loadMsg = this.add.text(512, 100, 'Game Loaded', {
+      fontSize: '24px',
+      fill: '#00ff00',
+      fontFamily: 'monospace',
+      backgroundColor: '#000000',
+      padding: { x: 10, y: 5 }
+    }).setOrigin(0.5);
+    loadMsg.setScrollFactor(0);
+    loadMsg.setDepth(2000);
+
+    this.tweens.add({
+      targets: loadMsg,
+      alpha: 0,
+      y: 80,
+      duration: 2000,
+      delay: 1000,
+      onComplete: () => loadMsg.destroy()
+    });
   }
 }
